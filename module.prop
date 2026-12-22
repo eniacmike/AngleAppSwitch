@@ -1,0 +1,7 @@
+id=AngleAppSwitch
+name=ANGLE Per-App Switch (ANGLE 单应用开关)
+version=v1.0.2
+versionCode=102
+author=eniacmike
+description=[⏳ 安装完成，重启或打开 WebUI 生效] 通过 KSU WebUI 逐应用单独切换 ANGLE / 原生 OpenGL ES 驱动，免重启即时生效，兼容系统内置 ANGLE 库或第三方 ANGLE 库模块。
+updateJson=https://github.com/eniacmike/AngleAppSwitch/releases/latest/download/update.json

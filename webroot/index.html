@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ANGLE 单应用开关</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-2: #eef2f7;
+      --text: #14181f;
+      --text-sub: #5c6675;
+      --border: #e1e6ef;
+      --primary: #2563eb;
+      --primary-bg: rgba(37, 99, 235, 0.12);
+      --angle: #0f766e;
+      --angle-bg: rgba(15, 118, 110, 0.14);
+      --native: #c2410c;
+      --native-bg: rgba(194, 65, 12, 0.14);
+      --danger: #dc2626;
+      --radius: 16px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1217;
+        --surface: #181d25;
+        --surface-2: #222935;
+        --text: #edf1f7;
+        --text-sub: #9aa5b5;
+        --border: #2a3342;
+        --primary: #60a5fa;
+        --primary-bg: rgba(96, 165, 250, 0.16);
+        --angle: #2dd4bf;
+        --angle-bg: rgba(45, 212, 191, 0.16);
+        --native: #fb923c;
+        --native-bg: rgba(251, 146, 60, 0.16);
+        --danger: #f87171;
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: calc(14px + env(safe-area-inset-top)) 14px calc(84px + env(safe-area-inset-bottom));
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .container { max-width: 720px; margin: 0 auto; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+    .badge-ver {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text-sub);
+      font-weight: 600;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow);
+    }
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stat-box {
+      background: var(--surface-2);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .stat-label { font-size: 11px; color: var(--text-sub); }
+    .stat-val { font-size: 14px; font-weight: 700; margin-top: 2px; word-break: break-all; }
+    .stat-val.angle { color: var(--angle); }
+    .stat-val.native { color: var(--native); }
+    .gles-line {
+      font-size: 11px;
+      color: var(--text-sub);
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 8px 10px;
+      word-break: break-all;
+      margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-sub);
+      margin: 0 0 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .seg-global {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .seg-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+    }
+    .seg-btn small {
+      display: block;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+    .seg-btn.active-native {
+      border-color: var(--native);
+      background: var(--native-bg);
+      color: var(--native);
+    }
+    .seg-btn.active-angle {
+      border-color: var(--angle);
+      background: var(--angle-bg);
+      color: var(--angle);
+    }
+    .hint {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      margin-top: 8px;
+    }
+    .toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .search-row {
+      display: flex;
+      gap: 8px;
+    }
+    .search-input {
+      flex: 1;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 0 12px;
+      font-size: 14px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); }
+    .btn {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn-danger {
+      color: var(--danger);
+      border-color: rgba(220, 38, 38, 0.35);
+      background: transparent;
+    }
+    .chips {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-sub);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--primary-bg);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-sub);
+      padding-top: 4px;
+    }
+    .switch-row input { width: 17px; height: 17px; accent-color: var(--primary); }
+    .tag-uninstalled {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--danger);
+      background: rgba(220, 38, 38, 0.12);
+      vertical-align: middle;
+    }
+    .prune-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(220, 38, 38, 0.08);
+      border: 1px solid rgba(220, 38, 38, 0.28);
+      margin-bottom: 12px;
+      font-size: 12.5px;
+    }
+    .prune-banner.show { display: flex; }
+    .app-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .app-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 12px;
+      box-shadow: var(--shadow);
+    }
+    .app-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 9px;
+    }
+    .app-icon-wrap {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: var(--primary);
+      overflow: hidden;
+      flex-shrink: 0;
+      font-size: 14px;
+    }
+    .app-icon-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .app-meta { min-width: 0; flex: 1; }
+    .app-name {
+      font-size: 14px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .app-pkg {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .check-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-sub);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .app-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+    }
+    .tri-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-sub);
+      border-radius: 9px;
+      padding: 7px 4px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .tri-btn.sel-default {
+      border-color: var(--primary);
+      background: var(--primary-bg);
+      color: var(--primary);
+    }
+    .tri-btn.sel-angle {
+      border-color: var(--angle);
+      background: var(--angle-bg);
+      color: var(--angle);
+    }
+    .tri-btn.sel-native {
+      border-color: var(--native);
+      background: var(--native-bg);
+      color: var(--native);
+    }
+    .check-res {
+      margin-top: 7px;
+      font-size: 11.5px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: var(--text-sub);
+      display: none;
+    }
+    .check-res.show { display: block; }
+    .empty {
+      text-align: center;
+      padding: 28px 12px;
+      color: var(--text-sub);
+    }
+    .footer-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .footer-bar .btn { flex: 1; }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(20px);
+      background: #111827;
+      color: #f9fafb;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      max-width: 90vw;
+      text-align: center;
+      z-index: 99;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .modal h3 { margin: 0 0 10px; font-size: 16px; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>ANGLE 单应用开关</h1>
+      <span class="badge-ver">v1.0.2</span>
+    </header>
+
+    <div class="card">
+      <div class="status-grid">
+        <div class="stat-box">
+          <div class="stat-label">当前全局默认驱动</div>
+          <div class="stat-val" id="st-global">读取中...</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">已配置规则</div>
+          <div class="stat-val" id="st-counts">-</div>
+        </div>
+        <div class="stat-box" style="grid-column: 1 / -1;">
+          <div class="stat-label">ANGLE 库来源</div>
+          <div class="stat-val" id="st-main" style="font-size: 12.5px;">读取中...</div>
+        </div>
+      </div>
+      <div class="gles-line" id="st-gles">SurfaceFlinger GLES: 读取中...</div>
+
+      <div class="section-title">全局默认策略</div>
+      <div class="seg-global">
+        <button class="seg-btn" id="btn-global-native" onclick="setGlobal('native')">
+          全局原生（推荐）
+          <small>仅白名单应用走 ANGLE</small>
+        </button>
+        <button class="seg-btn" id="btn-global-angle" onclick="setGlobal('angle')">
+          全局 ANGLE
+          <small>仅黑名单应用走原生</small>
+        </button>
+      </div>
+      <div class="hint">
+        切换全局策略后，新启动 App 立即生效（桌面/系统界面需重启生效）；下方单应用规则对两种模式均实时有效。
+      </div>
+    </div>
+
+    <div class="card toolbar">
+      <div class="search-row">
+        <input id="search-input" class="search-input" type="search" placeholder="搜索应用名或包名（如 edge.gallery）" />
+        <button class="btn" onclick="openAddModal()">+ 包名</button>
+      </div>
+      <div class="chips">
+        <button class="chip active" data-filter="third" onclick="setFilter('third')">第三方应用</button>
+        <button class="chip" data-filter="configured" onclick="setFilter('configured')">仅已配置</button>
+        <button class="chip" data-filter="all" onclick="setFilter('all')">全部含系统</button>
+        <button class="chip" onclick="refreshAll()">刷新</button>
+      </div>
+      <label class="switch-row">
+        <span>切换驱动后自动强停目标应用（立即生效）</span>
+        <input type="checkbox" id="chk-force-stop" checked />
+      </label>
+    </div>
+
+    <div class="prune-banner" id="prune-banner">
+      <span id="prune-text">检测到已卸载应用的残留规则</span>
+      <button class="btn btn-danger" style="height:32px;padding:0 10px;font-size:12px;" onclick="pruneUninstalled()">一键清理</button>
+    </div>
+
+    <div id="app-list" class="app-list">
+      <div class="empty">正在加载应用列表...</div>
+    </div>
+
+    <div class="footer-bar">
+      <button class="btn" onclick="reapplyRules()">重新同步规则</button>
+      <button class="btn btn-danger" onclick="resetAllRules()">清空全部规则</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="add-modal">
+    <div class="modal">
+      <h3>手动添加包名规则</h3>
+      <input id="manual-pkg" class="search-input" style="width:100%; margin-bottom:10px;" placeholder="例如 com.google.ai.edge.gallery" />
+      <div class="app-controls">
+        <button class="tri-btn sel-angle" id="m-angle" onclick="selectManualMode('angle')">强制 ANGLE</button>
+        <button class="tri-btn" id="m-native" onclick="selectManualMode('native')">强制原生</button>
+        <button class="tri-btn" id="m-default" onclick="selectManualMode('default')">恢复默认</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeAddModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitManualPkg()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const CTL = '/data/adb/modules/AngleAppSwitch/bin/angle_ctl.sh';
+    let cbSeq = 0;
+    let state = {
+      status: {},
+      rules: {},          // pkg -> 'angle' | 'native'
+      ruleInstalled: {},  // pkg -> boolean
+      thirdPkgs: [],
+      allPkgs: [],
+      labels: {},         // pkg -> appLabel
+      filter: 'third',    // 'third' | 'configured' | 'all'
+      query: '',
+      manualMode: 'angle',
+      checkResults: {}    // pkg -> string
+    };
+
+    function showToast(msg) {
+      try {
+        if (window.ksu && typeof window.ksu.toast === 'function') {
+          window.ksu.toast(msg);
+        }
+      } catch (_) {}
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    function ksuExec(cmd, options = {}) {
+      return new Promise((resolve, reject) => {
+        if (!window.ksu || typeof window.ksu.exec !== 'function') {
+          reject(new Error('请在 KernelSU 管理器内打开本模块 WebUI'));
+          return;
+        }
+        const cbName = '__angle_cb_' + (++cbSeq) + '_' + Date.now();
+        window[cbName] = (errno, stdout, stderr) => {
+          try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+          resolve({
+            errno: Number(errno),
+            stdout: stdout == null ? '' : String(stdout),
+            stderr: stderr == null ? '' : String(stderr)
+          });
+        };
+        try {
+          window.ksu.exec(cmd, JSON.stringify(options), cbName);
+        } catch (err) {
+          try { delete window[cbName]; } catch (_) {}
+          reject(err);
+        }
+      });
+    }
+
+    function parseKV(text) {
+      const out = {};
+      text.split(/\r?\n/).forEach(line => {
+        const idx = line.indexOf('=');
+        if (idx > 0) {
+          const k = line.slice(0, idx).trim();
+          const v = line.slice(idx + 1).trim();
+          if (k) out[k] = v;
+        }
+      });
+      return out;
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fetchLabelsIfSupported(pkgs) {
+      try {
+        if (!window.ksu || typeof window.ksu.getPackagesInfo !== 'function') return;
+        const missing = pkgs.filter(p => !state.labels[p]);
+        const chunkSize = 60;
+        for (let i = 0; i < missing.length; i += chunkSize) {
+          const slice = missing.slice(i, i + chunkSize);
+          const raw = window.ksu.getPackagesInfo(JSON.stringify(slice));
+          if (!raw) continue;
+          const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (Array.isArray(arr)) {
+            arr.forEach(item => {
+              if (item && item.packageName && item.appLabel) {
+                state.labels[item.packageName] = item.appLabel;
+              }
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    async function loadStatusAndRules() {
+      const [stRes, rRes] = await Promise.all([
+        ksuExec(`sh "${CTL}" status`),
+        ksuExec(`sh "${CTL}" list_rules_ext`)
+      ]);
+      if (stRes.errno === 0) state.status = parseKV(stRes.stdout);
+      if (rRes.errno === 0) {
+        const rules = {};
+        const inst = {};
+        rRes.stdout.split(/\r?\n/).forEach(line => {
+          const parts = line.trim().split('=');
+          if (parts.length >= 2 && parts[0]) {
+            rules[parts[0]] = parts[1];
+            inst[parts[0]] = parts[2] !== '0';
+          }
+        });
+        state.rules = rules;
+        state.ruleInstalled = inst;
+      }
+      renderStatus();
+      renderPruneBanner();
+    }
+
+    function isRuleUninstalled(pkg) {
+      if (!state.rules[pkg]) return false;
+      if (state.labels[pkg]) return false;
+      if (state.thirdPkgs.includes(pkg) || state.allPkgs.includes(pkg)) return false;
+      return state.ruleInstalled[pkg] === false;
+    }
+
+    function renderPruneBanner() {
+      const uninstalled = Object.keys(state.rules).filter(p => isRuleUninstalled(p));
+      const banner = document.getElementById('prune-banner');
+      if (uninstalled.length > 0) {
+        document.getElementById('prune-text').textContent =
+          `检测到 ${uninstalled.length} 个已卸载应用的系统残留规则`;
+        banner.classList.add('show');
+      } else {
+        banner.classList.remove('show');
+      }
+    }
+
+    async function pruneUninstalled() {
+      const res = await ksuExec(`sh "${CTL}" prune`);
+      if (res.errno === 0) {
+        await loadStatusAndRules();
+        renderApps();
+        const m = res.stdout.match(/PRUNED=(\d+)/);
+        showToast(`已清理 ${m ? m[1] : ''} 条已卸载应用残留`);
+      } else {
+        showToast('清理失败: ' + res.stderr);
+      }
+    }
+
+    async function loadApps(scope) {
+      const res = await ksuExec(`sh "${CTL}" list_apps ${scope}`);
+      if (res.errno !== 0) return;
+      const list = res.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (scope === 'all') {
+        state.allPkgs = list;
+      } else {
+        state.thirdPkgs = list;
+      }
+      fetchLabelsIfSupported([...list, ...Object.keys(state.rules)]);
+      renderPruneBanner();
+    }
+
+    function renderStatus() {
+      const st = state.status;
+      const globalEl = document.getElementById('st-global');
+      const isAngle = st.GLOBAL_EGL === 'angle';
+      globalEl.textContent = isAngle ? 'ANGLE（全局启用）' : '原生驱动（Adreno / Native）';
+      globalEl.className = 'stat-val ' + (isAngle ? 'angle' : 'native');
+
+      document.getElementById('st-counts').textContent =
+        `ANGLE ${st.ANGLE_CNT || 0} / 原生 ${st.NATIVE_CNT || 0}`;
+
+      const mainText = st.MAIN_MOD === '1'
+        ? `第三方 ANGLE 库模块 (${st.MAIN_VER || '已启用'})`
+        : (st.SYS_ANGLE_SO === '1' ? '系统内置 ANGLE 库 (/system/lib64/*_angle.so)' : '未检测到 ANGLE 库');
+      document.getElementById('st-main').textContent = mainText;
+
+      document.getElementById('st-gles').textContent =
+        'SurfaceFlinger: ' + (st.ACTIVE_GLES || '未知');
+
+      document.getElementById('btn-global-native').className =
+        'seg-btn' + (!isAngle ? ' active-native' : '');
+      document.getElementById('btn-global-angle').className =
+        'seg-btn' + (isAngle ? ' active-angle' : '');
+    }
+
+    function getDisplayPkgs() {
+      const configuredPkgs = Object.keys(state.rules);
+      let base = [];
+      if (state.filter === 'configured') {
+        base = configuredPkgs.slice();
+      } else if (state.filter === 'all') {
+        base = Array.from(new Set([...configuredPkgs, ...state.allPkgs]));
+      } else {
+        base = Array.from(new Set([...configuredPkgs, ...state.thirdPkgs]));
+      }
+
+      const q = state.query.trim().toLowerCase();
+      if (q) {
+        base = base.filter(pkg => {
+          const label = (state.labels[pkg] || '').toLowerCase();
+          return pkg.toLowerCase().includes(q) || label.includes(q);
+        });
+      }
+
+      // Configured apps first, then alphabetical by label/package
+      base.sort((a, b) => {
+        const ca = state.rules[a] ? 0 : 1;
+        const cb = state.rules[b] ? 0 : 1;
+        if (ca !== cb) return ca - cb;
+        const la = (state.labels[a] || a).toLowerCase();
+        const lb = (state.labels[b] || b).toLowerCase();
+        return la.localeCompare(lb);
+      });
+      return base;
+    }
+
+    function renderApps() {
+      const container = document.getElementById('app-list');
+      const pkgs = getDisplayPkgs();
+      if (pkgs.length === 0) {
+        container.innerHTML = '<div class="empty">没有匹配的应用</div>';
+        return;
+      }
+
+      const html = pkgs.map(pkg => {
+        const mode = state.rules[pkg] || 'default';
+        const label = state.labels[pkg] || pkg;
+        const initial = (label[0] || pkg[0] || '?').toUpperCase();
+        const checkMsg = state.checkResults[pkg] || '';
+        const isUninstalled = isRuleUninstalled(pkg);
+        const ep = escapeHtml(pkg);
+        const el = escapeHtml(label);
+        const tagHtml = isUninstalled ? '<span class="tag-uninstalled">已卸载残留</span>' : '';
+
+        return `
+          <div class="app-item" data-pkg="${ep}">
+            <div class="app-top">
+              <div class="app-icon-wrap">
+                <img src="ksu://icon/${ep}" alt="" style="display:none;" onload="this.style.display='block';if(this.nextElementSibling)this.nextElementSibling.style.display='none';" onerror="this.remove();" />
+                <span>${escapeHtml(initial)}</span>
+              </div>
+              <div class="app-meta">
+                <div class="app-name">${el}${tagHtml}</div>
+                <div class="app-pkg">${ep}</div>
+              </div>
+              <button class="check-btn" onclick="checkApp('${ep}')">检测</button>
+            </div>
+            <div class="app-controls">
+              <button class="tri-btn ${mode === 'default' ? 'sel-default' : ''}" onclick="setAppMode('${ep}','default')">默认</button>
+              <button class="tri-btn ${mode === 'angle' ? 'sel-angle' : ''}" onclick="setAppMode('${ep}','angle')">强制 ANGLE</button>
+              <button class="tri-btn ${mode === 'native' ? 'sel-native' : ''}" onclick="setAppMode('${ep}','native')">强制原生</button>
+            </div>
+            <div class="check-res ${checkMsg ? 'show' : ''}">${escapeHtml(checkMsg)}</div>
+          </div>
+        `;
+      }).join('');
+      container.innerHTML = html;
+    }
+
+    async function setAppMode(pkg, mode) {
+      const forceStop = document.getElementById('chk-force-stop').checked ? '1' : '0';
+      try {
+        const res = await ksuExec(`sh "${CTL}" set "${pkg}" "${mode}" "${forceStop}"`);
+        if (res.errno !== 0) {
+          showToast('设置失败: ' + (res.stderr || res.stdout));
+          return;
+        }
+        if (mode === 'default') {
+          delete state.rules[pkg];
+        } else {
+          state.rules[pkg] = mode;
+        }
+        delete state.checkResults[pkg];
+        await loadStatusAndRules();
+        renderApps();
+        const modeLabel = mode === 'angle' ? '强制 ANGLE' : (mode === 'native' ? '强制原生' : '恢复默认');
+        showToast(`${state.labels[pkg] || pkg} → ${modeLabel}`);
+      } catch (e) {
+        showToast(e.message || String(e));
+      }
+    }
+
+    async function setGlobal(policy) {
+      try {
+        const res = await ksuExec(`sh "${CTL}" set_global "${policy}"`);
+        if (res.errno !== 0) {
+          showToast('切换全局模式失败: ' + (res.stderr || res.stdout));
+          return;
+        }
+        await loadStatusAndRules();
+        showToast(policy === 'angle' ? '已切为全局 ANGLE（黑名单排除）' : '已切为全局原生（白名单开启）');
+      } catch (e) {
+        showToast(e.message || String(e));
+      }
+    }
+
+    async function checkApp(pkg) {
+      try {
+        const res = await ksuExec(`sh "${CTL}" check_app "${pkg}"`);
+        if (res.errno !== 0) {
+          showToast('检测失败');
+          return;
+        }
+        const info = parseKV(res.stdout);
+        let text = '';
+        if (info.STATE === 'NOT_RUN') {
+          text = '实测状态：本次开机后该应用尚未启动渲染，请打开一次应用后再点检测。';
+        } else if (info.ANGLE_IN_USE === '1') {
+          text = `实测状态：✅ 正在使用 ANGLE（GLES=${info.CREATED_GLES}, Vulkan=${info.CREATED_VULKAN}）`;
+        } else {
+          text = `实测状态：✅ 正在使用原生直连驱动（angleInUse=0, GLES=${info.CREATED_GLES}, Vulkan=${info.CREATED_VULKAN}）`;
+        }
+        state.checkResults[pkg] = text;
+        renderApps();
+      } catch (e) {
+        showToast(e.message || String(e));
+      }
+    }
+
+    async function setFilter(f) {
+      state.filter = f;
+      document.querySelectorAll('.chip[data-filter]').forEach(el => {
+        el.classList.toggle('active', el.dataset.filter === f);
+      });
+      if (f === 'all' && state.allPkgs.length === 0) {
+        document.getElementById('app-list').innerHTML = '<div class="empty">正在读取全部应用...</div>';
+        await loadApps('all');
+      }
+      renderApps();
+    }
+
+    async function reapplyRules() {
+      const res = await ksuExec(`sh "${CTL}" apply`);
+      if (res.errno === 0) {
+        await loadStatusAndRules();
+        showToast('规则已重新同步到系统');
+      } else {
+        showToast('同步失败: ' + res.stderr);
+      }
+    }
+
+    async function resetAllRules() {
+      if (!confirm('确认清空所有单应用 ANGLE / 原生规则？')) return;
+      const res = await ksuExec(`sh "${CTL}" reset`);
+      if (res.errno === 0) {
+        state.rules = {};
+        state.checkResults = {};
+        await loadStatusAndRules();
+        renderApps();
+        showToast('已清空全部单应用规则');
+      }
+    }
+
+    function openAddModal() {
+      document.getElementById('manual-pkg').value = '';
+      selectManualMode('angle');
+      document.getElementById('add-modal').classList.add('show');
+    }
+    function closeAddModal() {
+      document.getElementById('add-modal').classList.remove('show');
+    }
+    function selectManualMode(m) {
+      state.manualMode = m;
+      document.getElementById('m-angle').className = 'tri-btn' + (m === 'angle' ? ' sel-angle' : '');
+      document.getElementById('m-native').className = 'tri-btn' + (m === 'native' ? ' sel-native' : '');
+      document.getElementById('m-default').className = 'tri-btn' + (m === 'default' ? ' sel-default' : '');
+    }
+    async function submitManualPkg() {
+      const pkg = document.getElementById('manual-pkg').value.trim();
+      if (!/^[A-Za-z0-9._-]+$/.test(pkg)) {
+        showToast('包名格式不正确');
+        return;
+      }
+      closeAddModal();
+      await setAppMode(pkg, state.manualMode);
+    }
+
+    async function refreshAll() {
+      try {
+        await loadStatusAndRules();
+        await loadApps('third');
+        if (state.filter === 'all') await loadApps('all');
+        renderApps();
+      } catch (e) {
+        document.getElementById('app-list').innerHTML =
+          `<div class="empty">${escapeHtml(e.message || String(e))}</div>`;
+      }
+    }
+
+    document.getElementById('search-input').addEventListener('input', e => {
+      state.query = e.target.value;
+      renderApps();
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>

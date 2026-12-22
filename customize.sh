@@ -1,0 +1,50 @@
+#!/system/bin/sh
+PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"
+
+ui_print "- Installing ANGLE Per-App Switch..."
+
+# Keep module systemless (no files mounted into /system)
+touch "$MODPATH/skip_mount"
+
+set_perm "$MODPATH/bin/angle_ctl.sh" 0 0 0755
+set_perm "$MODPATH/service.sh" 0 0 0755
+set_perm "$MODPATH/action.sh" 0 0 0755
+set_perm "$MODPATH/uninstall.sh" 0 0 0755
+set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
+
+CFG_DIR="/data/adb/angle_app_switch"
+mkdir -p "$CFG_DIR"
+
+# First-time install: migrate existing Android global ANGLE per-app settings
+if [ ! -f "$CFG_DIR/rules.conf" ]; then
+  ui_print "- Importing existing per-app ANGLE rules from system settings..."
+  sh "$MODPATH/bin/angle_ctl.sh" import_existing
+fi
+
+if [ ! -f "$CFG_DIR/global_mode" ]; then
+  CUR_EGL="$(getprop persist.graphics.egl)"
+  if [ "$CUR_EGL" = "angle" ]; then
+    echo "angle" > "$CFG_DIR/global_mode"
+  else
+    echo "native" > "$CFG_DIR/global_mode"
+  fi
+fi
+
+# Detect whether a third-party ANGLE library module is installed
+EXT_ANGLE_FOUND=0
+for d in /data/adb/modules/* /data/adb/modules_update/*; do
+  [ -d "$d" ] || continue
+  [ "${d##*/}" = "$MODID" ] && continue
+  if [ -f "$d/system/lib64/libGLESv2_angle.so" ] || [ -f "$d/system/lib64/libEGL_angle.so" ]; then
+    EXT_ANGLE_FOUND=1
+    break
+  fi
+done
+
+if [ "$EXT_ANGLE_FOUND" = "1" ]; then
+  ui_print "- Detected third-party ANGLE library module"
+else
+  ui_print "- Using system built-in ANGLE libraries (if present)"
+fi
+
+ui_print "- Open WebUI in KernelSU Manager to toggle ANGLE per app."
