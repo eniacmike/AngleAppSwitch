@@ -9,12 +9,12 @@ mkdir -p dist
 OUT_ZIP="$ROOT_DIR/dist/AngleAppSwitch-${VERSION}.zip"
 
 echo "==> Checking shell script syntax..."
-for f in customize.sh service.sh action.sh uninstall.sh bin/angle_ctl.sh; do
+for f in customize.sh service.sh boot-completed.sh uninstall.sh bin/angle_ctl.sh; do
   sh -n "$f"
 done
 
 echo "==> Checking for accidental CRLF line endings..."
-if grep -rn $'\r' module.prop customize.sh service.sh action.sh uninstall.sh bin/angle_ctl.sh webroot/index.html META-INF/; then
+if grep -rn $'\r' module.prop customize.sh service.sh boot-completed.sh uninstall.sh bin/angle_ctl.sh webroot/index.html META-INF/; then
   echo "ERROR: CRLF detected in module files!" >&2
   exit 1
 fi
@@ -41,7 +41,7 @@ include_paths = [
     "module.prop",
     "customize.sh",
     "service.sh",
-    "action.sh",
+    "boot-completed.sh",
     "uninstall.sh",
     "bin/angle_ctl.sh",
     "webroot/index.html",
@@ -50,7 +50,7 @@ exec_files = {
     "META-INF/com/google/android/update-binary",
     "customize.sh",
     "service.sh",
-    "action.sh",
+    "boot-completed.sh",
     "uninstall.sh",
     "bin/angle_ctl.sh",
 }

@@ -8,7 +8,7 @@ touch "$MODPATH/skip_mount"
 
 set_perm "$MODPATH/bin/angle_ctl.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
-set_perm "$MODPATH/action.sh" 0 0 0755
+set_perm "$MODPATH/boot-completed.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
 

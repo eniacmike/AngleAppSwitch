@@ -227,11 +227,15 @@ update_mod_prop() {
     TAG="[✅ 全局原生${REBOOT_NOTE} | 单独ANGLE:${ANGLE_CNT} 单独原生:${NATIVE_CNT}]"
   fi
 
+  NEW_DESC="description=${TAG} 通过 KSU WebUI 逐应用单独切换 ANGLE / 原生 OpenGL ES 驱动，免重启即时生效，兼容系统内置 ANGLE 库或第三方 ANGLE 库模块。"
+  CUR_DESC="$(grep -m 1 '^description=' "$MOD_PROP" 2>/dev/null | tr -d '\r')"
+  [ "$CUR_DESC" = "$NEW_DESC" ] && return 0
+
   TMP_PROP="$CFG_DIR/.module.prop.tmp"
   while IFS= read -r line; do
     case "$line" in
       description=*)
-        printf 'description=%s 通过 KSU WebUI 逐应用单独切换 ANGLE / 原生 OpenGL ES 驱动，免重启即时生效，兼容系统内置 ANGLE 库或第三方 ANGLE 库模块。\n' "$TAG"
+        printf '%s\n' "$NEW_DESC"
         ;;
       *)
         printf '%s\n' "$line"
@@ -359,20 +363,11 @@ set_global_mode() {
 }
 
 boot_sync() {
-  if [ -f "$GLOBAL_FILE" ]; then
-    POLICY="$(cat "$GLOBAL_FILE" 2>/dev/null | tr -d '\r\n')"
-    if [ "$POLICY" = "native" ]; then
-      if command -v resetprop >/dev/null 2>&1; then
-        resetprop -pd persist.graphics.egl >/dev/null 2>&1
-      else
-        setprop persist.graphics.egl ""
-      fi
-      sync_ext_angle_mod
-    elif [ "$POLICY" = "angle" ]; then
-      setprop persist.graphics.egl angle
-      sync_ext_angle_mod
-    fi
-  fi
+  # Trust live persist.graphics.egl as the single source of truth so external toggles (e.g. third-party ANGLE module) never get reverted on reboot
+  EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
+  [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
+  printf '%s\n' "$EGL_NOW" > "$GLOBAL_FILE" 2>/dev/null
+  sync_ext_angle_mod
   apply_rules
 }
 
@@ -380,10 +375,9 @@ cmd_status() {
   ensure_rules_file
   EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
   [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
-
-  POLICY="keep"
-  [ -f "$GLOBAL_FILE" ] && POLICY="$(cat "$GLOBAL_FILE" 2>/dev/null | tr -d '\r\n')"
-  [ -z "$POLICY" ] && POLICY="keep"
+  POLICY="$EGL_NOW"
+  # Keep module.prop badge automatically synced with live persist.graphics.egl & Zygote state (only writes if changed)
+  update_mod_prop
 
   MAIN_MOD=0
   MAIN_VER="未安装（使用系统内置 ANGLE 库）"
