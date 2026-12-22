@@ -210,7 +210,11 @@ update_mod_prop() {
   detect_zygote_egl
   REBOOT_NOTE=""
   if { [ "$ZYGOTE_EGL" = "angle" ] || [ "$ZYGOTE_EGL" = "native" ]; } && [ "$ZYGOTE_EGL" != "$EGL_NOW" ]; then
-    REBOOT_NOTE="·待重启"
+    if [ "$EGL_NOW" = "angle" ]; then
+      REBOOT_NOTE="·建议重启"
+    else
+      REBOOT_NOTE="·待重启"
+    fi
   fi
   ANGLE_CNT=0
   NATIVE_CNT=0

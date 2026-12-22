@@ -24,7 +24,7 @@
 * **双全局策略 + Zygote 待重启检测**：
   * **全局默认：原生驱动（推荐）**：不设任何规则即可全局走原生；下方仅需为指定游戏/应用勾选 `单独 ANGLE`。
   * **全局默认：ANGLE**：不设任何规则即可全局走 ANGLE；下方仅需为不兼容应用（如 Edge Gallery、桌面、相机等）勾选 `单独原生`。
-  * 自动比对 `zygote64` 当前开机预加载的驱动与所选全局策略：如未重启手机导致全局尚未生效，顶部自动亮出 **「需要重启手机 1 次生效」** 提示。
+  * 自动比对 `zygote64` 当前开机预加载的驱动与所选全局策略，按方向给出精准提示（原生切 ANGLE 时新启动应用可提前生效、建议重启统一整机；ANGLE 切回原生需重启 1 次生效）。
 * **直观动态按钮 + 当前桌面置顶**：每个应用的默认按钮实时显示去向（`跟随全局 (原生)` / `跟随全局 (ANGLE)` / `跟随全局 (待重启)`），自动识别当前默认桌面（并排除未设默认时的 `android` 选择器）加上 `当前桌面` 徽章置顶显示，无需在数百个系统应用里翻找。
 * **单应用免重启即时生效**：切换 `跟随全局` / `单独 ANGLE` / `单独原生` 时可选自动 `am force-stop` 目标应用，重新打开即刻切换。
 * **硬件驱动规格展示**：顶部自动识别 GPU 型号、系统原厂 OpenGL ES / Vulkan 版本（如 `Vulkan 1.1.128`）及系统 Vulkan Loader 上限（按 `boot_id` 缓存，零重复开销）。
@@ -84,7 +84,7 @@ chmod +x build.sh
 # 产物位于 dist/AngleAppSwitch-v*.zip
 ```
 
-仓库已内置 GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）：推送 `v*` 标签（如 `git tag v1.1.2 && git push origin v1.1.2`）即可自动校验语法、打包模块 `.zip`、生成 KernelSU OTA 所需的 `update.json` 并发布 GitHub Release。
+仓库已内置 GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）：推送 `v*` 标签（如 `git tag v1.1.4 && git push origin v1.1.4`）即可自动校验语法、打包模块 `.zip`、生成 KernelSU OTA 所需的 `update.json` 并发布 GitHub Release。
 
 ---
 
