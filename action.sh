@@ -5,12 +5,12 @@ MODDIR="${0%/*}"
 CUR_EGL="$(getprop persist.graphics.egl)"
 if [ "$CUR_EGL" = "angle" ]; then
   sh "$MODDIR/bin/angle_ctl.sh" set_global native
-  echo "已切换为【全局默认原生 + 白名单模式】"
-  echo "（提示：SurfaceFlinger 需重启后生效，新启动的 App 立即生效）"
+  echo "已切换为【全局默认：原生驱动】"
+  echo "（提示：全局切换需重启手机 1 次生效；下方单应用单独规则免重启即时生效）"
 else
   sh "$MODDIR/bin/angle_ctl.sh" set_global angle
-  echo "已切换为【全局默认 ANGLE + 黑名单模式】"
-  echo "（提示：已设为 native 的应用不受影响）"
+  echo "已切换为【全局默认：ANGLE】"
+  echo "（提示：全局切换需重启手机 1 次生效；已设为单独原生的应用不受影响）"
 fi
 
 echo ""

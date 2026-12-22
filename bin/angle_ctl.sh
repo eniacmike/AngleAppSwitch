@@ -170,10 +170,48 @@ ensure_rules_file() {
   fi
 }
 
+detect_zygote_egl() {
+  ZYGOTE_EGL="unknown"
+  set -- $(pidof zygote64 2>/dev/null)
+  ZPID="$1"
+  if [ -z "$ZPID" ]; then
+    set -- $(pidof zygote 2>/dev/null)
+    ZPID="$1"
+  fi
+  if [ -n "$ZPID" ] && [ -r "/proc/$ZPID/maps" ]; then
+    if grep -qE 'lib(EGL|GLESv2)_angle\.so' "/proc/$ZPID/maps" 2>/dev/null; then
+      ZYGOTE_EGL="angle"
+    elif grep -qE 'lib(EGL|GLESv2)_(adreno|mali|powervr|mtk|tegra|vivante|samsung)\.so|/vendor/lib(64)?/egl/lib(EGL|GLES)' "/proc/$ZPID/maps" 2>/dev/null; then
+      ZYGOTE_EGL="native"
+    else
+      ZYGOTE_EGL="none"
+    fi
+  fi
+}
+
+detect_home_pkg() {
+  HOME_PKG=""
+  HOME_LINE="$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME </dev/null 2>/dev/null | tail -n 1 | tr -d ' \r\n')"
+  case "$HOME_LINE" in
+    */*)
+      CAND="${HOME_LINE%%/*}"
+      if [ "$CAND" != "android" ] && valid_pkg "$CAND"; then
+        HOME_PKG="$CAND"
+      fi
+      ;;
+  esac
+}
+
 update_mod_prop() {
   [ -f "$MOD_PROP" ] || return 0
   ensure_rules_file
   EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
+  [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
+  detect_zygote_egl
+  REBOOT_NOTE=""
+  if { [ "$ZYGOTE_EGL" = "angle" ] || [ "$ZYGOTE_EGL" = "native" ]; } && [ "$ZYGOTE_EGL" != "$EGL_NOW" ]; then
+    REBOOT_NOTE="·待重启"
+  fi
   ANGLE_CNT=0
   NATIVE_CNT=0
   while IFS='=' read -r p v; do
@@ -184,9 +222,9 @@ update_mod_prop() {
   done < "$RULES_FILE"
 
   if [ "$EGL_NOW" = "angle" ]; then
-    TAG="[✅ 全局ANGLE | 强制原生:${NATIVE_CNT} 强制ANGLE:${ANGLE_CNT}]"
+    TAG="[✅ 全局ANGLE${REBOOT_NOTE} | 单独原生:${NATIVE_CNT} 单独ANGLE:${ANGLE_CNT}]"
   else
-    TAG="[✅ 全局原生 | 强制ANGLE:${ANGLE_CNT} 强制原生:${NATIVE_CNT}]"
+    TAG="[✅ 全局原生${REBOOT_NOTE} | 单独ANGLE:${ANGLE_CNT} 单独原生:${NATIVE_CNT}]"
   fi
 
   TMP_PROP="$CFG_DIR/.module.prop.tmp"
@@ -282,6 +320,8 @@ set_rule() {
   apply_rules
 
   if [ "$FORCE_STOP" = "1" ]; then
+    # Brief delay so SettingsProvider propagates rules to system_server before persistent apps respawn
+    sleep 0.3
     am force-stop "$PKG" </dev/null >/dev/null 2>&1
   fi
   echo "OK:$PKG=$MODE"
@@ -362,6 +402,13 @@ cmd_status() {
 
   ACTIVE_GLES="$(dumpsys SurfaceFlinger </dev/null 2>/dev/null | grep -m 1 '^GLES:' | sed 's/^GLES:[[:space:]]*//' | tr -d '\r')"
   load_hw_specs
+  detect_zygote_egl
+  detect_home_pkg
+
+  PENDING_REBOOT=0
+  if { [ "$ZYGOTE_EGL" = "angle" ] || [ "$ZYGOTE_EGL" = "native" ]; } && [ "$ZYGOTE_EGL" != "$EGL_NOW" ]; then
+    PENDING_REBOOT=1
+  fi
 
   ANGLE_CNT=0
   NATIVE_CNT=0
@@ -374,6 +421,9 @@ cmd_status() {
 
   printf 'GLOBAL_EGL=%s\n' "$EGL_NOW"
   printf 'GLOBAL_POLICY=%s\n' "$POLICY"
+  printf 'ZYGOTE_EGL=%s\n' "$ZYGOTE_EGL"
+  printf 'PENDING_REBOOT=%s\n' "$PENDING_REBOOT"
+  printf 'HOME_PKG=%s\n' "$HOME_PKG"
   printf 'MAIN_MOD=%s\n' "$MAIN_MOD"
   printf 'MAIN_VER=%s\n' "$MAIN_VER"
   printf 'SYS_ANGLE_SO=%s\n' "$SYS_SO"
@@ -478,6 +528,7 @@ cmd_check_app() {
   fi
 
   load_hw_specs
+  detect_zygote_egl
   APP_VK_VER="${SYS_VK_VER:-1.1}"
 
   # 1. Fast path (~15ms): live inspection of /proc/<pid>/maps across main + distinct child processes under same UID
@@ -522,10 +573,30 @@ cmd_check_app() {
       [ -z "$FIRST_ALIVE_PID" ] && FIRST_ALIVE_PID="$p"
 
       if [ "$p" = "$MAIN_PID" ] || [ "$LIVE_DRIVER" = "NO_GL" ]; then
-        if grep -qE 'lib(EGL|GLESv2)_angle\.so' "/proc/$p/maps" 2>/dev/null; then
+        HAS_ANGLE_EGL=0
+        HAS_ANGLE_ANY=0
+        HAS_NATIVE_ANY=0
+        grep -qE 'libEGL_angle\.so' "/proc/$p/maps" 2>/dev/null && HAS_ANGLE_EGL=1
+        if [ "$HAS_ANGLE_EGL" = "1" ] || grep -qE 'libGLESv2_angle\.so' "/proc/$p/maps" 2>/dev/null; then
+          HAS_ANGLE_ANY=1
+        fi
+        grep -qE 'lib(EGL|GLESv2)_(adreno|mali|powervr|mtk|tegra|vivante|samsung)\.so|/vendor/lib(64)?/egl/lib(EGL|GLES)' "/proc/$p/maps" 2>/dev/null && HAS_NATIVE_ANY=1
+
+        if [ "$HAS_ANGLE_ANY" = "1" ] && [ "$HAS_NATIVE_ANY" = "1" ]; then
+          # Both appear when Zygote preloaded one driver and the app dynamically switched to the other
+          if [ "$ZYGOTE_EGL" = "angle" ]; then
+            LIVE_DRIVER="NATIVE"
+          elif [ "$ZYGOTE_EGL" = "native" ]; then
+            LIVE_DRIVER="ANGLE"
+          elif [ "$HAS_ANGLE_EGL" = "1" ]; then
+            LIVE_DRIVER="ANGLE"
+          else
+            LIVE_DRIVER="NATIVE"
+          fi
+        elif [ "$HAS_ANGLE_ANY" = "1" ]; then
           LIVE_DRIVER="ANGLE"
-        elif grep -qE 'lib(EGL|GLESv2)_(adreno|mali|powervr|mtk|tegra|vivante|samsung)\.so|/vendor/lib(64)?/egl/lib(EGL|GLES)' "/proc/$p/maps" 2>/dev/null; then
-          [ "$LIVE_DRIVER" != "ANGLE" ] && LIVE_DRIVER="NATIVE"
+        elif [ "$HAS_NATIVE_ANY" = "1" ]; then
+          LIVE_DRIVER="NATIVE"
         fi
       fi
 

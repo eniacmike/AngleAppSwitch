@@ -235,6 +235,37 @@
       background: rgba(220, 38, 38, 0.12);
       vertical-align: middle;
     }
+    .tag-home {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--primary-bg);
+      vertical-align: middle;
+    }
+    .reboot-banner {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(217, 119, 6, 0.12);
+      border: 1px solid rgba(217, 119, 6, 0.4);
+      color: var(--text);
+      margin-top: 10px;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .reboot-banner.show { display: block; }
+    .reboot-banner strong { color: #d97706; }
+    @media (prefers-color-scheme: dark) {
+      .reboot-banner {
+        background: rgba(251, 191, 36, 0.12);
+        border-color: rgba(251, 191, 36, 0.38);
+      }
+      .reboot-banner strong { color: #fbbf24; }
+    }
     .prune-banner {
       display: none;
       align-items: center;
@@ -314,7 +345,7 @@
     }
     .app-controls {
       display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-columns: 1.35fr 1fr 1fr;
       gap: 6px;
     }
     .tri-btn {
@@ -323,8 +354,9 @@
       color: var(--text-sub);
       border-radius: 9px;
       padding: 7px 4px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
+      line-height: 1.25;
       cursor: pointer;
       text-align: center;
     }
@@ -411,7 +443,7 @@
   <div class="container">
     <header>
       <h1>ANGLE 单应用开关</h1>
-      <span class="badge-ver">v1.1.0</span>
+      <span class="badge-ver">v1.1.2</span>
     </header>
 
     <div class="card">
@@ -421,7 +453,7 @@
           <div class="stat-val" id="st-global">读取中...</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">已配置规则</div>
+          <div class="stat-label">单独例外规则</div>
           <div class="stat-val" id="st-counts">-</div>
         </div>
         <div class="stat-box" style="grid-column: 1 / -1;">
@@ -434,21 +466,22 @@
           <div class="stat-val" id="st-main" style="font-size: 12.5px;">读取中...</div>
         </div>
       </div>
-      <div class="gles-line" id="st-gles">SurfaceFlinger GLES: 读取中...</div>
+      <div class="gles-line" id="st-gles">底层合成器 (SurfaceFlinger，随全局重启切换): 读取中...</div>
 
       <div class="section-title">全局默认策略</div>
       <div class="seg-global">
         <button class="seg-btn" id="btn-global-native" onclick="setGlobal('native')">
-          全局原生（推荐）
-          <small>仅白名单应用走 ANGLE</small>
+          全局默认：原生驱动（推荐）
+          <small>不配规则也生效；下方仅设开 ANGLE 例外</small>
         </button>
         <button class="seg-btn" id="btn-global-angle" onclick="setGlobal('angle')">
-          全局 ANGLE
-          <small>仅黑名单应用走原生</small>
+          全局默认：ANGLE
+          <small>不配规则也生效；下方仅设回退原生例外</small>
         </button>
       </div>
+      <div class="reboot-banner" id="reboot-banner"></div>
       <div class="hint">
-        切换全局策略后，新启动 App 立即生效（桌面/系统界面需重启生效）；下方单应用规则对两种模式均实时有效。
+        切换顶部「全局默认策略」需重启手机 1 次后，所有「跟随全局」的应用（含桌面）才会整体生效；下方单应用「单独 ANGLE / 单独原生」免重启立即生效。
       </div>
     </div>
 
@@ -489,9 +522,9 @@
       <h3>手动添加包名规则</h3>
       <input id="manual-pkg" class="search-input" style="width:100%; margin-bottom:10px;" placeholder="例如 com.google.ai.edge.gallery" />
       <div class="app-controls">
-        <button class="tri-btn sel-angle" id="m-angle" onclick="selectManualMode('angle')">强制 ANGLE</button>
-        <button class="tri-btn" id="m-native" onclick="selectManualMode('native')">强制原生</button>
-        <button class="tri-btn" id="m-default" onclick="selectManualMode('default')">恢复默认</button>
+        <button class="tri-btn sel-angle" id="m-angle" onclick="selectManualMode('angle')">单独 ANGLE</button>
+        <button class="tri-btn" id="m-native" onclick="selectManualMode('native')">单独原生</button>
+        <button class="tri-btn" id="m-default" onclick="selectManualMode('default')">跟随全局</button>
       </div>
       <div class="modal-actions">
         <button class="btn" onclick="closeAddModal()">取消</button>
@@ -660,7 +693,9 @@
       } else {
         state.thirdPkgs = list;
       }
-      fetchLabelsIfSupported([...list, ...Object.keys(state.rules)]);
+      const extra = Object.keys(state.rules);
+      if (state.status.HOME_PKG) extra.push(state.status.HOME_PKG);
+      fetchLabelsIfSupported([...list, ...extra]);
       renderPruneBanner();
     }
 
@@ -668,11 +703,21 @@
       const st = state.status;
       const globalEl = document.getElementById('st-global');
       const isAngle = st.GLOBAL_EGL === 'angle';
-      globalEl.textContent = isAngle ? 'ANGLE（全局启用）' : '原生驱动（Adreno / Native）';
+      const pendingReboot = st.PENDING_REBOOT === '1';
+
+      if (pendingReboot) {
+        globalEl.textContent = isAngle ? 'ANGLE（待重启生效）' : '原生驱动（待重启生效）';
+      } else {
+        globalEl.textContent = isAngle ? 'ANGLE（全局生效中）' : '原生驱动（全局生效中）';
+      }
       globalEl.className = 'stat-val ' + (isAngle ? 'angle' : 'native');
 
+      const angleCnt = Number(st.ANGLE_CNT || 0);
+      const nativeCnt = Number(st.NATIVE_CNT || 0);
       document.getElementById('st-counts').textContent =
-        `ANGLE ${st.ANGLE_CNT || 0} / 原生 ${st.NATIVE_CNT || 0}`;
+        (angleCnt === 0 && nativeCnt === 0)
+          ? '无（全部跟随全局）'
+          : `ANGLE ${angleCnt} / 原生 ${nativeCnt}`;
 
       const gpuName = st.GPU_NAME || '未知 GPU';
       const glesVer = st.SYS_GLES_VER ? `OpenGL ES ${st.SYS_GLES_VER}` : 'OpenGL ES';
@@ -688,43 +733,64 @@
       document.getElementById('st-main').textContent = mainText;
 
       document.getElementById('st-gles').textContent =
-        'SurfaceFlinger: ' + (st.ACTIVE_GLES || '未知');
+        '底层合成器 (SurfaceFlinger，随全局重启切换): ' + (st.ACTIVE_GLES || '未知');
 
       document.getElementById('btn-global-native').className =
         'seg-btn' + (!isAngle ? ' active-native' : '');
       document.getElementById('btn-global-angle').className =
         'seg-btn' + (isAngle ? ' active-angle' : '');
+
+      const rb = document.getElementById('reboot-banner');
+      if (pendingReboot) {
+        const targetText = isAngle ? '全局 ANGLE' : '全局原生驱动';
+        const curBootText = st.ZYGOTE_EGL === 'angle' ? 'ANGLE' : '原生驱动';
+        rb.innerHTML =
+          `<strong>⚠️ 需要重启手机 1 次生效：</strong>已切换为「${targetText}」，但本次开机系统进程仍锁定在「${curBootText}」。重启后，所有「跟随全局」的应用（含桌面）将自动整体切换；重启前下方单应用「单独 ANGLE / 单独原生」仍可免重启即时生效。`;
+        rb.classList.add('show');
+      } else {
+        rb.classList.remove('show');
+      }
     }
 
     function getDisplayPkgs() {
       const configuredPkgs = Object.keys(state.rules);
+      const homePkg = state.status.HOME_PKG || '';
       let base = [];
       if (state.filter === 'configured') {
         base = configuredPkgs.slice();
       } else if (state.filter === 'all') {
-        base = Array.from(new Set([...configuredPkgs, ...state.allPkgs]));
+        base = Array.from(new Set([...configuredPkgs, ...(homePkg ? [homePkg] : []), ...state.allPkgs]));
       } else {
-        base = Array.from(new Set([...configuredPkgs, ...state.thirdPkgs]));
+        base = Array.from(new Set([...configuredPkgs, ...(homePkg ? [homePkg] : []), ...state.thirdPkgs]));
       }
 
       const q = state.query.trim().toLowerCase();
       if (q) {
         base = base.filter(pkg => {
           const label = (state.labels[pkg] || '').toLowerCase();
-          return pkg.toLowerCase().includes(q) || label.includes(q);
+          const homeHit = homePkg && pkg === homePkg && ('桌面'.includes(q) || 'launcher'.includes(q));
+          return pkg.toLowerCase().includes(q) || label.includes(q) || homeHit;
         });
       }
 
-      // Configured apps first, then alphabetical by label/package
+      // Configured apps first, then current Home Launcher, then alphabetical by label/package
       base.sort((a, b) => {
-        const ca = state.rules[a] ? 0 : 1;
-        const cb = state.rules[b] ? 0 : 1;
+        const ca = state.rules[a] ? 0 : (a === homePkg ? 1 : 2);
+        const cb = state.rules[b] ? 0 : (b === homePkg ? 1 : 2);
         if (ca !== cb) return ca - cb;
         const la = (state.labels[a] || a).toLowerCase();
         const lb = (state.labels[b] || b).toLowerCase();
         return la.localeCompare(lb);
       });
       return base;
+    }
+
+    function getFollowLabel() {
+      const isAngle = state.status.GLOBAL_EGL === 'angle';
+      if (state.status.PENDING_REBOOT === '1') {
+        return '跟随全局 (待重启)';
+      }
+      return isAngle ? '跟随全局 (ANGLE)' : '跟随全局 (原生)';
     }
 
     function renderApps() {
@@ -735,15 +801,21 @@
         return;
       }
 
+      const homePkg = state.status.HOME_PKG || '';
+      const followLabel = escapeHtml(getFollowLabel());
+
       const html = pkgs.map(pkg => {
         const mode = state.rules[pkg] || 'default';
         const label = state.labels[pkg] || pkg;
         const initial = (label[0] || pkg[0] || '?').toUpperCase();
         const checkMsg = state.checkResults[pkg] || '';
         const isUninstalled = isRuleUninstalled(pkg);
+        const isHome = homePkg && pkg === homePkg;
         const ep = escapeHtml(pkg);
         const el = escapeHtml(label);
-        const tagHtml = isUninstalled ? '<span class="tag-uninstalled">已卸载残留</span>' : '';
+        const tagHtml =
+          (isHome ? '<span class="tag-home">当前桌面</span>' : '') +
+          (isUninstalled ? '<span class="tag-uninstalled">已卸载残留</span>' : '');
 
         return `
           <div class="app-item" data-pkg="${ep}">
@@ -759,9 +831,9 @@
               <button class="check-btn" onclick="checkApp('${ep}')">检测</button>
             </div>
             <div class="app-controls">
-              <button class="tri-btn ${mode === 'default' ? 'sel-default' : ''}" onclick="setAppMode('${ep}','default')">默认</button>
-              <button class="tri-btn ${mode === 'angle' ? 'sel-angle' : ''}" onclick="setAppMode('${ep}','angle')">强制 ANGLE</button>
-              <button class="tri-btn ${mode === 'native' ? 'sel-native' : ''}" onclick="setAppMode('${ep}','native')">强制原生</button>
+              <button class="tri-btn ${mode === 'default' ? 'sel-default' : ''}" onclick="setAppMode('${ep}','default')">${followLabel}</button>
+              <button class="tri-btn ${mode === 'angle' ? 'sel-angle' : ''}" onclick="setAppMode('${ep}','angle')">单独 ANGLE</button>
+              <button class="tri-btn ${mode === 'native' ? 'sel-native' : ''}" onclick="setAppMode('${ep}','native')">单独原生</button>
             </div>
             <div class="check-res ${checkMsg ? 'show' : ''}">${escapeHtml(checkMsg)}</div>
           </div>
@@ -786,7 +858,7 @@
         delete state.checkResults[pkg];
         await loadStatusAndRules();
         renderApps();
-        const modeLabel = mode === 'angle' ? '强制 ANGLE' : (mode === 'native' ? '强制原生' : '恢复默认');
+        const modeLabel = mode === 'angle' ? '单独 ANGLE' : (mode === 'native' ? '单独原生' : getFollowLabel());
         showToast(`${state.labels[pkg] || pkg} → ${modeLabel}`);
       } catch (e) {
         showToast(e.message || String(e));
@@ -801,7 +873,13 @@
           return;
         }
         await loadStatusAndRules();
-        showToast(policy === 'angle' ? '已切为全局 ANGLE（黑名单排除）' : '已切为全局原生（白名单开启）');
+        renderApps();
+        const target = policy === 'angle' ? '全局 ANGLE' : '全局原生驱动';
+        if (state.status.PENDING_REBOOT === '1') {
+          showToast(`已切换为${target}，请重启手机 1 次后生效`);
+        } else {
+          showToast(`当前已是${target}（生效中）`);
+        }
       } catch (e) {
         showToast(e.message || String(e));
       }
