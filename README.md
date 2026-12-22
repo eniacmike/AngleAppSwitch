@@ -25,7 +25,8 @@
   * **全局原生（白名单模式，推荐）**：系统与日常应用默认走厂商原生驱动，仅对指定游戏/应用开启 `强制 ANGLE`。
   * **全局 ANGLE（黑名单模式）**：全局默认启用 ANGLE，仅对不兼容应用（如 Edge Gallery、相机等）设置 `强制原生` 回退原厂驱动。
 * **单应用免重启即时生效**：切换 `默认` / `强制 ANGLE` / `强制原生` 时可选自动 `am force-stop` 目标应用，重新打开即刻切换。
-* **实时 `dumpsys gpu` 状态核验**：每个应用旁均带 **「检测」** 按钮，一键读取系统底层 `angleInUse` / `GLES` / `Vulkan` 实测状态。
+* **硬件驱动规格展示**：顶部自动识别 GPU 型号、系统原厂 OpenGL ES / Vulkan 版本（如 `Vulkan 1.1.128`）及系统 Vulkan Loader 上限（按 `boot_id` 缓存，零重复开销）。
+* **实时 `/proc/<pid>/maps` + 子进程驱动核验**：每个应用旁均带 **「检测」** 按钮，直观显示中文实时状态（支持识别 ANGLE 转译、原厂 OpenGL ES / Vulkan，以及模拟器/容器子进程内置的 Mesa Turnip `Vulkan 1.3+` 驱动）。
 * **配置持久与解耦**：规则独立保存在 `/data/adb/angle_app_switch/`，无论是使用系统内置 ANGLE 库还是升级第三方 ANGLE 库模块，都不会覆盖或重置你的应用规则。
 
 ---
@@ -91,7 +92,7 @@ chmod +x build.sh
 
 * Works standalone with Android 15+ built-in system ANGLE libraries, or alongside any third-party ANGLE library module without losing per-app rules across module updates.
 * Fixes crashes in apps relying on vendor OpenCL-GL interop (e.g., **Google AI Edge Gallery** LiteRT GPU inference) when global ANGLE is enabled.
-* Includes real-time `dumpsys gpu` verification (`angleInUse`, `GLES`, `Vulkan`) and one-click cleanup of leftover rules from uninstalled packages.
+* Displays GPU hardware & vendor OpenGL ES / Vulkan API versions (`cmd gpu vkjson` bit-decoded & cached per boot), plus real-time `/proc/<pid>/maps` verification across main and child processes (detecting ANGLE, vendor GLES/Vulkan, and bundled Mesa Turnip `Vulkan 1.3+` drivers) and one-click cleanup of leftover rules from uninstalled packages.
 
 ## License
 

@@ -22,6 +22,101 @@ trim_cr() {
   printf '%s' "$1" | tr -d '\r'
 }
 
+decode_vk_ver() {
+  RAW="$(printf '%s' "$1" | tr -d ' \r\n",')"
+  RAW="${RAW%%.*}"
+  case "$RAW" in
+    ""|0|0x0|0X0) return 0 ;;
+    0x*|0X*) N=$((RAW)) ;;
+    *[!0-9]*) return 0 ;;
+    *) N="$RAW" ;;
+  esac
+  [ "$N" -le 0 ] 2>/dev/null && return 0
+  MAJ=$(( (N >> 22) & 127 ))
+  MIN=$(( (N >> 12) & 1023 ))
+  PAT=$(( N & 4095 ))
+  [ "$MAJ" -le 0 ] && return 0
+  if [ "$PAT" -gt 0 ]; then
+    printf '%s.%s.%s' "$MAJ" "$MIN" "$PAT"
+  else
+    printf '%s.%s' "$MAJ" "$MIN"
+  fi
+}
+
+decode_gles_ver() {
+  RAW="$(printf '%s' "$1" | tr -d ' \r\n')"
+  case "$RAW" in
+    ""|0|*[!0-9]*) return 0 ;;
+  esac
+  MAJ=$(( (RAW >> 16) & 65535 ))
+  MIN=$(( RAW & 65535 ))
+  [ "$MAJ" -gt 0 ] && printf '%s.%s' "$MAJ" "$MIN"
+}
+
+load_hw_specs() {
+  HW_CACHE="$CFG_DIR/.hw_cache"
+  BOOT_ID="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d ' \r\n')"
+  GPU_NAME=""
+  SYS_GLES_VER=""
+  SYS_VK_VER=""
+  LOADER_VK_VER=""
+  VK_DRV_INFO=""
+
+  if [ -n "$BOOT_ID" ] && [ -f "$HW_CACHE" ]; then
+    CACHED_BOOT="$(grep '^BOOT_ID=' "$HW_CACHE" 2>/dev/null | cut -d'=' -f2-)"
+    if [ "$CACHED_BOOT" = "$BOOT_ID" ]; then
+      GPU_NAME="$(grep '^GPU_NAME=' "$HW_CACHE" | cut -d'=' -f2-)"
+      SYS_GLES_VER="$(grep '^SYS_GLES_VER=' "$HW_CACHE" | cut -d'=' -f2-)"
+      SYS_VK_VER="$(grep '^SYS_VK_VER=' "$HW_CACHE" | cut -d'=' -f2-)"
+      LOADER_VK_VER="$(grep '^LOADER_VK_VER=' "$HW_CACHE" | cut -d'=' -f2-)"
+      VK_DRV_INFO="$(grep '^VK_DRV_INFO=' "$HW_CACHE" | cut -d'=' -f2-)"
+      return 0
+    fi
+  fi
+
+  GLES_RAW="$(getprop ro.opengles.version 2>/dev/null | tr -d ' \r\n')"
+  SYS_GLES_VER="$(decode_gles_ver "$GLES_RAW")"
+
+  VK_LINES="$(cmd gpu vkjson </dev/null 2>/dev/null | grep -E '"apiVersion"|"deviceName"|"driverName"|"driverInfo"')"
+  if [ -n "$VK_LINES" ]; then
+    FIRST_API="$(printf '%s\n' "$VK_LINES" | grep '"apiVersion"' | head -n 1 | cut -d':' -f2)"
+    DEV_API="$(printf '%s\n' "$VK_LINES" | grep '"apiVersion"' | tail -n 1 | cut -d':' -f2)"
+    LOADER_VK_VER="$(decode_vk_ver "$FIRST_API")"
+    SYS_VK_VER="$(decode_vk_ver "$DEV_API")"
+    GPU_NAME="$(printf '%s\n' "$VK_LINES" | grep -m 1 '"deviceName"' | cut -d':' -f2- | sed 's/^[[:space:]]*"//; s/"[[:space:]]*,*[[:space:]]*$//' | tr -d '\r')"
+    DRV_NAME="$(printf '%s\n' "$VK_LINES" | grep -m 1 '"driverName"' | cut -d':' -f2- | sed 's/^[[:space:]]*"//; s/"[[:space:]]*,*[[:space:]]*$//; s/Technologies Inc\. //' | tr -d '\r')"
+    DRV_DATE="$(printf '%s\n' "$VK_LINES" | grep -m 1 '"driverInfo"' | grep -oE 'Date:[[:space:]]*[0-9/.-]+' | head -n 1 | sed 's/Date:[[:space:]]*//')"
+    if [ -n "$DRV_NAME" ] && [ -n "$DRV_DATE" ]; then
+      VK_DRV_INFO="$DRV_NAME ($DRV_DATE)"
+    elif [ -n "$DRV_NAME" ]; then
+      VK_DRV_INFO="$DRV_NAME"
+    fi
+  fi
+
+  if [ -z "$SYS_VK_VER" ] || [ -z "$SYS_GLES_VER" ]; then
+    GPU_HEAD="$(dumpsys gpu </dev/null 2>/dev/null | head -n 25)"
+    if [ -z "$SYS_VK_VER" ]; then
+      VK_HEAD="$(printf '%s\n' "$GPU_HEAD" | grep -m 1 '^vulkanVersion = ' | cut -d'=' -f2)"
+      SYS_VK_VER="$(decode_vk_ver "$VK_HEAD")"
+    fi
+    if [ -z "$SYS_GLES_VER" ]; then
+      GL_HEAD="$(printf '%s\n' "$GPU_HEAD" | grep -m 1 '^glesVersion = ' | cut -d'=' -f2)"
+      SYS_GLES_VER="$(decode_gles_ver "$GL_HEAD")"
+    fi
+  fi
+
+  if [ -n "$BOOT_ID" ] && [ -n "$SYS_VK_VER" ]; then
+    {
+      printf 'BOOT_ID=%s\n' "$BOOT_ID"
+      printf 'GPU_NAME=%s\n' "$GPU_NAME"
+      printf 'SYS_GLES_VER=%s\n' "$SYS_GLES_VER"
+      printf 'SYS_VK_VER=%s\n' "$SYS_VK_VER"
+      printf 'LOADER_VK_VER=%s\n' "$LOADER_VK_VER"
+      printf 'VK_DRV_INFO=%s\n' "$VK_DRV_INFO"
+    } > "$HW_CACHE" 2>/dev/null
+  fi
+}
+
 find_ext_angle_mod() {
   for d in /data/adb/modules/*; do
     [ -d "$d" ] || continue
@@ -266,6 +361,7 @@ cmd_status() {
   [ -f "/system/lib64/libGLESv2_angle.so" ] && SYS_SO=1
 
   ACTIVE_GLES="$(dumpsys SurfaceFlinger </dev/null 2>/dev/null | grep -m 1 '^GLES:' | sed 's/^GLES:[[:space:]]*//' | tr -d '\r')"
+  load_hw_specs
 
   ANGLE_CNT=0
   NATIVE_CNT=0
@@ -282,6 +378,11 @@ cmd_status() {
   printf 'MAIN_VER=%s\n' "$MAIN_VER"
   printf 'SYS_ANGLE_SO=%s\n' "$SYS_SO"
   printf 'ACTIVE_GLES=%s\n' "$ACTIVE_GLES"
+  printf 'GPU_NAME=%s\n' "${GPU_NAME:-未知 GPU}"
+  printf 'SYS_GLES_VER=%s\n' "${SYS_GLES_VER:-3.2}"
+  printf 'SYS_VK_VER=%s\n' "${SYS_VK_VER:-未知}"
+  printf 'LOADER_VK_VER=%s\n' "${LOADER_VK_VER:-}"
+  printf 'VK_DRV_INFO=%s\n' "${VK_DRV_INFO:-}"
   printf 'ANGLE_CNT=%s\n' "$ANGLE_CNT"
   printf 'NATIVE_CNT=%s\n' "$NATIVE_CNT"
 }
@@ -375,13 +476,98 @@ cmd_check_app() {
     echo "ERR: invalid package" >&2
     return 1
   fi
+
+  load_hw_specs
+  APP_VK_VER="${SYS_VK_VER:-1.1}"
+
+  # 1. Fast path (~15ms): live inspection of /proc/<pid>/maps across main + distinct child processes under same UID
+  MAIN_PID=""
+  set -- $(pidof "$PKG" 2>/dev/null)
+  [ -n "$1" ] && MAIN_PID="$1"
+
+  SCAN_PIDS="$MAIN_PID"
+  APP_UID="$(stat -c %u "/data/data/$PKG" 2>/dev/null | tr -d ' \r\n')"
+  if [ -n "$APP_UID" ] && [ "$APP_UID" -ge 10000 ] 2>/dev/null; then
+    SEEN_COMMS="|"
+    CNT=0
+    TMP_PS="$CFG_DIR/.ps.tmp"
+    ps -u "$APP_UID" -o PID=,COMM= </dev/null 2>/dev/null | cat > "$TMP_PS"
+    while read -r upid ucomm; do
+      [ -z "$upid" ] && continue
+      [ "$upid" = "$MAIN_PID" ] && continue
+      case "$SEEN_COMMS" in
+        *"|$ucomm|"*) continue ;;
+      esac
+      SEEN_COMMS="${SEEN_COMMS}${ucomm}|"
+      if [ -z "$SCAN_PIDS" ]; then
+        SCAN_PIDS="$upid"
+      else
+        SCAN_PIDS="$SCAN_PIDS $upid"
+      fi
+      CNT=$((CNT + 1))
+      [ "$CNT" -ge 8 ] && break
+    done < "$TMP_PS"
+    rm -f "$TMP_PS"
+  fi
+
+  if [ -n "$SCAN_PIDS" ]; then
+    LIVE_DRIVER="NO_GL"
+    LIVE_VK="NONE"
+    SUBPROC_TURNIP="0"
+    MESA_VER=""
+    FIRST_ALIVE_PID=""
+
+    for p in $SCAN_PIDS; do
+      [ -r "/proc/$p/maps" ] || continue
+      [ -z "$FIRST_ALIVE_PID" ] && FIRST_ALIVE_PID="$p"
+
+      if [ "$p" = "$MAIN_PID" ] || [ "$LIVE_DRIVER" = "NO_GL" ]; then
+        if grep -qE 'lib(EGL|GLESv2)_angle\.so' "/proc/$p/maps" 2>/dev/null; then
+          LIVE_DRIVER="ANGLE"
+        elif grep -qE 'lib(EGL|GLESv2)_(adreno|mali|powervr|mtk|tegra|vivante|samsung)\.so|/vendor/lib(64)?/egl/lib(EGL|GLES)' "/proc/$p/maps" 2>/dev/null; then
+          [ "$LIVE_DRIVER" != "ANGLE" ] && LIVE_DRIVER="NATIVE"
+        fi
+      fi
+
+      TURNIP_LINE="$(grep -m 1 -E 'libvulkan_freedreno\.so|turnip.*\.so' "/proc/$p/maps" 2>/dev/null)"
+      if [ -n "$TURNIP_LINE" ]; then
+        LIVE_VK="TURNIP"
+        [ "$p" != "$MAIN_PID" ] && SUBPROC_TURNIP="1"
+        SO_PATH="/${TURNIP_LINE#*/}"
+        SO_PATH="$(trim_cr "$SO_PATH")"
+        if [ -z "$MESA_VER" ] && [ -r "$SO_PATH" ]; then
+          MESA_VER="$(grep -aoE -m 1 'Mesa [0-9]+\.[0-9]+\.[0-9]+' "$SO_PATH" 2>/dev/null | head -n 1)"
+        fi
+      elif [ "$LIVE_VK" = "NONE" ]; then
+        if grep -qE '/vendor/lib(64)?/hw/vulkan\.|libvulkan_.*\.so' "/proc/$p/maps" 2>/dev/null; then
+          LIVE_VK="VENDOR"
+        fi
+      fi
+    done
+
+    if [ -n "$FIRST_ALIVE_PID" ]; then
+      echo "STATE=OK"
+      echo "SOURCE=PROC"
+      echo "PID=$FIRST_ALIVE_PID"
+      echo "LIVE_DRIVER=$LIVE_DRIVER"
+      echo "LIVE_VK=$LIVE_VK"
+      echo "SUBPROC_TURNIP=$SUBPROC_TURNIP"
+      echo "MESA_VER=$MESA_VER"
+      echo "SYS_GLES_VER=${SYS_GLES_VER:-3.2}"
+      echo "SYS_VK_VER=${SYS_VK_VER:-1.1}"
+      echo "APP_VK_VER=$APP_VK_VER"
+      return 0
+    fi
+  fi
+
+  # 2. Fallback to dumpsys gpu history only when process is not currently running
   FOUND=0
   CAP=0
   AIU=""
   GLES=""
   VK=""
+  VK_API_HEX=""
   TMP_GPU="$CFG_DIR/.gpu.tmp"
-  # Pipe through cat so dumpsys receives a pipe FD instead of an adb_data_file FD (blocked by SELinux)
   dumpsys gpu </dev/null 2>/dev/null | cat > "$TMP_GPU"
   while IFS= read -r line; do
     line="$(trim_cr "$line")"
@@ -392,6 +578,7 @@ cmd_check_app() {
         AIU=""
         GLES=""
         VK=""
+        VK_API_HEX=""
         ;;
       "appPackageName = "*)
         CAP=0
@@ -405,18 +592,28 @@ cmd_check_app() {
       "createdVulkanDevice = "*)
         [ "$CAP" = "1" ] && VK="${line#createdVulkanDevice = }"
         ;;
+      "vulkanApiVersion = "*)
+        [ "$CAP" = "1" ] && VK_API_HEX="${line#vulkanApiVersion = }"
+        ;;
     esac
   done < "$TMP_GPU"
   rm -f "$TMP_GPU"
 
+  DEC_HEX="$(decode_vk_ver "$VK_API_HEX")"
+  [ -n "$DEC_HEX" ] && APP_VK_VER="$DEC_HEX"
+
   if [ "$FOUND" = "0" ]; then
     echo "STATE=NOT_RUN"
+    echo "SOURCE=HISTORY"
     return 0
   fi
   echo "STATE=OK"
+  echo "SOURCE=HISTORY"
   echo "ANGLE_IN_USE=${AIU:-0}"
   echo "CREATED_GLES=${GLES:-0}"
   echo "CREATED_VULKAN=${VK:-0}"
+  echo "SYS_GLES_VER=${SYS_GLES_VER:-3.2}"
+  echo "APP_VK_VER=$APP_VK_VER"
 }
 
 cmd_reset() {
