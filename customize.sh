@@ -7,10 +7,25 @@ ui_print "- Installing ANGLE Per-App Switch..."
 touch "$MODPATH/skip_mount"
 
 set_perm "$MODPATH/bin/angle_ctl.sh" 0 0 0755
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/boot-completed.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
+
+run_resetprop() {
+  if command -v resetprop >/dev/null 2>&1; then
+    resetprop "$@"
+  elif [ -x /data/adb/ksu/bin/resetprop ]; then
+    /data/adb/ksu/bin/resetprop "$@"
+  elif [ -x /data/adb/ap/bin/resetprop ]; then
+    /data/adb/ap/bin/resetprop "$@"
+  elif [ -x /data/adb/magisk/magisk ]; then
+    /data/adb/magisk/magisk resetprop "$@"
+  else
+    return 127
+  fi
+}
 
 CFG_DIR="/data/adb/angle_app_switch"
 mkdir -p "$CFG_DIR"
@@ -21,12 +36,29 @@ if [ ! -f "$CFG_DIR/rules.conf" ]; then
   sh "$MODPATH/bin/angle_ctl.sh" import_existing
 fi
 
+CUR_EGL="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
 if [ ! -f "$CFG_DIR/global_mode" ]; then
-  CUR_EGL="$(getprop persist.graphics.egl)"
   if [ "$CUR_EGL" = "angle" ]; then
     echo "angle" > "$CFG_DIR/global_mode"
   else
     echo "native" > "$CFG_DIR/global_mode"
+  fi
+fi
+
+# Migrate any disk-persisted persist.graphics.egl (e.g. from v1.1.4) to RAM-only (-n)
+# so Safe Mode / module disable / uninstall can always fall back to native driver.
+if run_resetprop -P persist.graphics.egl >/dev/null 2>&1; then
+  if [ "$CUR_EGL" = "angle" ]; then
+    echo "angle" > "$CFG_DIR/global_mode"
+  fi
+  run_resetprop -p -d persist.graphics.egl >/dev/null 2>&1
+  if [ -f /data/property/persistent_properties ]; then
+    chown 0:0 /data/property/persistent_properties 2>/dev/null
+    chmod 0600 /data/property/persistent_properties 2>/dev/null
+    restorecon /data/property/persistent_properties 2>/dev/null
+  fi
+  if [ "$CUR_EGL" = "angle" ]; then
+    run_resetprop -n persist.graphics.egl angle >/dev/null 2>&1
   fi
 fi
 

@@ -11,6 +11,28 @@ MOD_PROP="$MODDIR/module.prop"
 
 mkdir -p "$CFG_DIR"
 
+run_resetprop() {
+  if command -v resetprop >/dev/null 2>&1; then
+    resetprop "$@"
+  elif [ -x /data/adb/ksu/bin/resetprop ]; then
+    /data/adb/ksu/bin/resetprop "$@"
+  elif [ -x /data/adb/ap/bin/resetprop ]; then
+    /data/adb/ap/bin/resetprop "$@"
+  elif [ -x /data/adb/magisk/magisk ]; then
+    /data/adb/magisk/magisk resetprop "$@"
+  else
+    return 127
+  fi
+}
+
+fix_persist_prop_perms() {
+  if [ -f /data/property/persistent_properties ]; then
+    chown 0:0 /data/property/persistent_properties 2>/dev/null
+    chmod 0600 /data/property/persistent_properties 2>/dev/null
+    restorecon /data/property/persistent_properties 2>/dev/null
+  fi
+}
+
 valid_pkg() {
   case "$1" in
     ""|*[!A-Za-z0-9._-]*) return 1 ;;
@@ -340,13 +362,20 @@ set_global_mode() {
   case "$POLICY" in
     angle)
       echo "angle" > "$GLOBAL_FILE"
-      setprop persist.graphics.egl angle
+      # Keep /data/property/persistent_properties free of persist.graphics.egl and set RAM-only (-n),
+      # so Safe Mode, module disable, TWRP removal, or uninstall immediately recovers to native driver.
+      run_resetprop -p -d persist.graphics.egl >/dev/null 2>&1
+      fix_persist_prop_perms
+      if ! run_resetprop -n persist.graphics.egl angle >/dev/null 2>&1; then
+        setprop persist.graphics.egl angle
+      fi
       ;;
     native)
       echo "native" > "$GLOBAL_FILE"
-      if command -v resetprop >/dev/null 2>&1; then
-        resetprop -pd persist.graphics.egl >/dev/null 2>&1
-      else
+      run_resetprop -p -d persist.graphics.egl >/dev/null 2>&1
+      run_resetprop -d persist.graphics.egl >/dev/null 2>&1
+      fix_persist_prop_perms
+      if [ "$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')" = "angle" ]; then
         setprop persist.graphics.egl ""
       fi
       ;;
@@ -367,11 +396,25 @@ set_global_mode() {
 }
 
 boot_sync() {
-  # Trust live persist.graphics.egl as the single source of truth so external toggles (e.g. third-party ANGLE module) never get reverted on reboot
+  # Trust live persist.graphics.egl (injected by post-fs-data.sh or external ANGLE module)
   EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
   [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
   printf '%s\n' "$EGL_NOW" > "$GLOBAL_FILE" 2>/dev/null
   sync_ext_angle_mod
+
+  # Re-read in case third-party module service.sh toggled persist.graphics.egl, and demote any
+  # disk-persisted entry to RAM-only so Safe Mode / module disable recovery stays guaranteed.
+  EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
+  [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
+  printf '%s\n' "$EGL_NOW" > "$GLOBAL_FILE" 2>/dev/null
+  if run_resetprop -P persist.graphics.egl >/dev/null 2>&1; then
+    run_resetprop -p -d persist.graphics.egl >/dev/null 2>&1
+    fix_persist_prop_perms
+    if [ "$EGL_NOW" = "angle" ]; then
+      run_resetprop -n persist.graphics.egl angle >/dev/null 2>&1
+    fi
+  fi
+
   apply_rules
 }
 
@@ -380,6 +423,13 @@ cmd_status() {
   EGL_NOW="$(getprop persist.graphics.egl 2>/dev/null | tr -d '\r\n')"
   [ "$EGL_NOW" = "angle" ] || EGL_NOW="native"
   POLICY="$EGL_NOW"
+  if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+    CUR_SAVED=""
+    [ -f "$GLOBAL_FILE" ] && CUR_SAVED="$(tr -d ' \r\n' < "$GLOBAL_FILE" 2>/dev/null)"
+    if [ "$CUR_SAVED" != "$EGL_NOW" ]; then
+      printf '%s\n' "$EGL_NOW" > "$GLOBAL_FILE" 2>/dev/null
+    fi
+  fi
   # Keep module.prop badge automatically synced with live persist.graphics.egl & Zygote state (only writes if changed)
   update_mod_prop
 

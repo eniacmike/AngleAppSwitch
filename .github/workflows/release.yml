@@ -33,7 +33,7 @@ jobs:
             "version": "${VER}",
             "versionCode": ${VER_CODE},
             "zipUrl": "https://github.com/${REPO}/releases/download/${TAG}/AngleAppSwitch-${VER}.zip",
-            "changelog": "https://raw.githubusercontent.com/${REPO}/${TAG}/README.md"
+            "changelog": "https://raw.githubusercontent.com/${REPO}/${TAG}/CHANGELOG.md"
           }
           EOF
 
